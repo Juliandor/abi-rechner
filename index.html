@@ -160,9 +160,8 @@ footer{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 56px)}
   </div>
   <div class="bar">
    <button class="b p" id="add" type="button">Fach hinzufügen</button>
-   <button class="b" id="demo" type="button">Beispiel</button>
    <button class="b q" id="reset" type="button">Leeren</button>
-   <span class="confirm" id="confirm" hidden>Alles löschen? <button class="b" id="yes" type="button">Ja</button><button class="b q" id="no" type="button">Nein</button></span>
+   <span class="confirm" id="confirm" hidden>Alle Noten löschen?<button class="b" id="yes" type="button">Ja</button><button class="b q" id="no" type="button">Nein</button></span>
    <div class="key"><span><i class="k1"></i>gestrichen</span><span class="k2">8 geschätzt</span></div>
   </div>
  </div>
@@ -188,7 +187,7 @@ footer{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 56px)}
 <script>
 {
 const KINDS=[["D","Deutsch"],["M","Mathematik"],["FS","Fremdsprache"],["NW","Naturwissenschaft"],["INF","Informatik"],["REL","Religion / Ethik"],["GESCH","Geschichte"],["PUG","Politik und Gesellschaft"],["GEOWR","Geographie / Wirtschaft u. Recht"],["KM","Kunst / Musik"],["SPORT","Sport"],["SONST","Sonstiges"]];
-const KEY="abiBY-g9-v1";
+const KEY="abiBY-g9-v2";
 let nid=1;
 const mk=(n,k,g,o={})=>({id:nid++,n,k,g,ex:o.ex??null,lf:!!o.lf,abi:!!o.abi});
 function demo(){nid=1;return{opt:true,sem:{h1:11,h2:12,a:24},subjects:[
@@ -199,11 +198,12 @@ function demo(){nid=1;return{opt:true,sem:{h1:11,h2:12,a:24},subjects:[
  mk("Politik und Gesellschaft","PUG",[10,9,11,10]),mk("Geographie","GEOWR",[12,11,"nb","nb"]),
  mk("Kunst","KM",[13,14,12,13]),mk("Sport","SPORT",[14,13,15,14])]}}
 function empty(){nid=1;const e=()=>[null,null,null,null];return{opt:true,sem:{h1:null,h2:null,a:null},subjects:[
- mk("Deutsch","D",e()),mk("Mathematik","M",e()),mk("Englisch","FS",e(),{lf:true}),mk("Biologie","NW",e()),mk("Religion","REL",e()),
- mk("Geschichte","GESCH",e()),mk("Politik und Gesellschaft","PUG",e()),mk("Kunst","KM",e()),mk("Sport","SPORT",e())]}}
+ mk("Deutsch","D",e()),mk("Mathematik","M",e()),mk("Biologie","NW",e(),{lf:true}),mk("Englisch","FS",e()),mk("Physik","NW",e()),
+ mk("Ethik","REL",e()),mk("Geschichte","GESCH",e()),mk("Politik und Gesellschaft","PUG",e()),mk("Geographie","GEOWR",[null,null,"nb","nb"]),
+ mk("Kunst","KM",e()),mk("Sport","SPORT",e())]}}
 let S;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-if(!S||!Array.isArray(S.subjects))S=demo();else nid=Math.max(0,...S.subjects.map(s=>s.id))+1;
+if(!S||!Array.isArray(S.subjects))S=empty();else nid=Math.max(0,...S.subjects.map(s=>s.id))+1;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
@@ -349,7 +349,6 @@ tb.addEventListener("change",e=>{const t=e.target,tr=t.closest("tr");const s=tr&
  if(t.dataset.f==="abi"){s.abi=t.checked;render()}});
 tb.addEventListener("click",e=>{const t=e.target;if(t.dataset.f!=="del")return;const id=+t.closest("tr").dataset.id;S.subjects=S.subjects.filter(x=>x.id!==id);render()});
 $("add").onclick=()=>{S.subjects.push(mk("Neues Fach","SONST",[null,null,null,null]));render();$("n"+(nid-1)).select()};
-$("demo").onclick=()=>{S=demo();render()};
 $("reset").onclick=()=>{$("confirm").hidden=false};
 $("no").onclick=()=>{$("confirm").hidden=true};
 $("yes").onclick=()=>{S=empty();$("confirm").hidden=true;render()};

@@ -109,6 +109,8 @@ button.b:hover{filter:brightness(.96)}
 .checks li.no::before{background:var(--red)}
 .checks b{font-weight:500;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
 .checks li.no b{color:var(--red)}
+.checks li.open::before{background:transparent;box-shadow:inset 0 0 0 1.5px var(--faint)}
+.checks li.open b{color:var(--faint)}
 .rules p{margin:0 0 12px}
 .rules .big{font:600 17px/1.4 Inter,sans-serif}
 .rules ol{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
@@ -149,7 +151,7 @@ footer{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 56px)}
 <section class="band">
  <div class="wrap">
   <div class="sheethead">
-   <div><h2>Notenbogen</h2><p class="sub">Leere Felder werden mit deinem Fachschnitt geschätzt. „-“ steht für nicht belegt.</p></div>
+   <div><h2>Notenbogen</h2><p class="sub">Trag ein, was du schon hast. Leere Felder zählen noch nicht mit. „-“ steht für nicht belegt.</p></div>
    <label class="switch"><input type="checkbox" id="opt"> Optionsregel nutzen</label>
   </div>
   <div class="scroll">
@@ -162,7 +164,7 @@ footer{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 56px)}
    <button class="b p" id="add" type="button">Fach hinzufügen</button>
    <button class="b q" id="reset" type="button">Leeren</button>
    <span class="confirm" id="confirm" hidden>Alle Noten löschen?<button class="b" id="yes" type="button">Ja</button><button class="b q" id="no" type="button">Nein</button></span>
-   <div class="key"><span><i class="k1"></i>gestrichen</span><span class="k2">8 geschätzt</span></div>
+   <div class="key"><span><i class="k1"></i>gestrichen</span></div>
   </div>
  </div>
 </section>
@@ -190,13 +192,6 @@ const KINDS=[["D","Deutsch"],["M","Mathematik"],["FS","Fremdsprache"],["NW","Nat
 const KEY="abiBY-g9-v2";
 let nid=1;
 const mk=(n,k,g,o={})=>({id:nid++,n,k,g,ex:o.ex??null,lf:!!o.lf,abi:!!o.abi});
-function demo(){nid=1;return{opt:true,sem:{h1:11,h2:12,a:24},subjects:[
- mk("Deutsch","D",[9,10,8,11],{ex:9}),mk("Mathematik","M",[7,6,8,null]),
- mk("Englisch","FS",[12,13,11,12],{lf:true,ex:12}),mk("Französisch","FS",[8,7,9,6]),
- mk("Biologie","NW",[10,11,null,null],{abi:true}),mk("Chemie","NW",[6,5,7,null]),
- mk("Religion","REL",[11,12,10,13]),mk("Geschichte","GESCH",[9,8,10,9],{abi:true}),
- mk("Politik und Gesellschaft","PUG",[10,9,11,10]),mk("Geographie","GEOWR",[12,11,"nb","nb"]),
- mk("Kunst","KM",[13,14,12,13]),mk("Sport","SPORT",[14,13,15,14])]}}
 function empty(){nid=1;const e=()=>[null,null,null,null];return{opt:true,sem:{h1:null,h2:null,a:null},subjects:[
  mk("Deutsch","D",e()),mk("Mathematik","M",e()),mk("Biologie","NW",e(),{lf:true}),mk("Englisch","FS",e()),mk("Physik","NW",e()),
  mk("Ethik","REL",e()),mk("Geschichte","GESCH",e()),mk("Politik und Gesellschaft","PUG",e()),mk("Geographie","GEOWR",[null,null,"nb","nb"]),
@@ -212,41 +207,45 @@ const show=v=>v===null||v===undefined||v==="bad"?"":v==="nb"?"-":String(v);
 const tenth=P=>Math.max(10,Math.floor((1020-P)/18));
 const minFor=t=>1020-18*t-17;
 const fmt=t=>(t/10).toFixed(1).replace(".",",");
+const f1=x=>x.toFixed(1).replace(".",",");
 const SEM=["12/1","12/2","13/1","13/2"];
+const num=v=>typeof v==="number";
 
 function abiSet(){const ids=[];S.subjects.forEach(s=>{if(s.k==="D"||s.k==="M"||s.lf)ids.push(s.id)});S.subjects.forEach(s=>{if(s.abi&&!ids.includes(s.id))ids.push(s.id)});return ids}
 
-function greedy(subj,mins,maxs,groups,need){
+// Strike the lowest allowed grades until `need` remain. Only entered grades take part.
+// strict (all grades entered): the count must come out exactly; otherwise do what the rules allow.
+function greedy(subj,mins,maxs,groups,need,strict){
  const cnt={},struck=new Set();let items=[];
  subj.forEach(s=>{cnt[s.id]=s.items.length;items=items.concat(s.items);
   if(s.items.length>maxs[s.id]){[...s.items].sort((a,b)=>a.val-b.val).slice(0,s.items.length-maxs[s.id]).forEach(i=>{struck.add(i);cnt[s.id]--})}});
  let kept=items.length-struck.size;
- if(kept<need)return{err:"Zu wenige Halbjahre: gebraucht werden "+need+" aus den Fächern, belegt sind nur "+kept+"."};
+ if(kept<need&&strict)return{err:"Zu wenige Halbjahre: gebraucht werden "+need+" aus den Fächern, belegt sind nur "+kept+"."};
  const gc=groups.map(g=>g.ids.reduce((a,id)=>a+cnt[id],0));
  const order=items.filter(i=>!struck.has(i)).sort((a,b)=>a.val-b.val||b.sem-a.sem);
- for(const it of order){if(kept===need)break;if(cnt[it.sid]<=mins[it.sid])continue;
+ for(const it of order){if(kept<=need)break;if(cnt[it.sid]<=mins[it.sid])continue;
   if(groups.some((g,gi)=>g.ids.includes(it.sid)&&gc[gi]<=g.min))continue;
   struck.add(it);cnt[it.sid]--;groups.forEach((g,gi)=>{if(g.ids.includes(it.sid))gc[gi]--});kept--}
- if(kept>need)return{err:"Zu viele Pflichteinbringungen ("+kept+" statt "+need+"). Prüfe Fächerarten und Abifächer."};
- const keptItems=items.filter(i=>!struck.has(i));
- return{struck,sum:keptItems.reduce((a,i)=>a+i.val,0),uk:keptItems.filter(i=>i.val<5).length,keptItems,cnt}}
+ if(kept>need&&strict)return{err:"Zu viele Pflichteinbringungen ("+kept+" statt "+need+"). Prüfe Fächerarten und Abifächer."};
+ const keptItems=items.filter(i=>!struck.has(i)),sum=keptItems.reduce((a,i)=>a+i.val,0);
+ return{struck,sum,avg:keptItems.length?sum/keptItems.length:0,uk:keptItems.filter(i=>i.val<5).length,keptItems,cnt}}
 
 function compute(){
- const all=[];S.subjects.forEach(s=>s.g.forEach(v=>{if(typeof v==="number")all.push(v)}));
- const gavg=all.length?avg(all):8;
- const subj=S.subjects.map(s=>{const e=s.g.filter(v=>typeof v==="number");const a=e.length?avg(e):gavg;
-  const items=[];s.g.forEach((v,i)=>{if(v==="nb")return;const pred=typeof v!=="number";items.push({sid:s.id,sem:i,val:pred?Math.round(a):v,pred})});
-  return{...s,avg:a,items}});
+ const subj=S.subjects.map(s=>{const items=[];let bel=0;s.g.forEach((v,i)=>{if(v==="nb")return;bel++;if(num(v))items.push({sid:s.id,sem:i,val:v})});return{...s,items,bel}});
  const abi=abiSet(),A=new Set(abi);
  const by=k=>subj.filter(s=>s.k===k);
  const FS=by("FS"),NW=by("NW"),INF=by("INF"),PGW=subj.filter(s=>s.k==="PUG"||s.k==="GEOWR");
+ const T=subj.reduce((a,s)=>a+s.bel,0),E=subj.reduce((a,s)=>a+s.items.length,0),full=E===T;
+ if(T<36)return{subj,abi,T,E,full,best:{err:"Zu wenige Halbjahre belegt: 36 werden aus den Fächern gebraucht, belegt sind "+T+"."}};
+ // strike as many as the finished sheet would, in proportion to how much is entered so far
+ const need=E-(full?T-36:Math.round((T-36)*E/T));
+ const miss=s=>s.bel-s.items.length;
  const base={},maxs={};
  subj.forEach(s=>{base[s.id]={D:4,M:4,REL:3,GESCH:3,KM:3}[s.k]??0;maxs[s.id]=(s.k==="SPORT"||s.k==="SONST")?3:99});
  if(FS.length===1)base[FS[0].id]=4;if(NW.length===1)base[NW[0].id]=4;
- const pgwMain=PGW.filter(s=>s.items.length===4);
+ const pgwMain=PGW.filter(s=>s.bel===4);
  const groups=[];
- if(FS.length)groups.push({ids:FS.map(s=>s.id),min:Math.min(4,FS.reduce((a,s)=>a+s.items.length,0))});
- if(NW.length)groups.push({ids:NW.map(s=>s.id),min:Math.min(4,NW.reduce((a,s)=>a+s.items.length,0))});
+ [FS,NW].forEach(L=>{if(L.length)groups.push({ids:L.map(s=>s.id),min:Math.max(0,Math.min(4,L.reduce((a,s)=>a+s.bel,0))-L.reduce((a,s)=>a+miss(s),0))})});
  let best=null;
  for(const f of (FS.length>1?FS:[null]))for(const n of (NW.length>1?NW:[null])){
   const fF=f||FS[0],fN=n||NW[0];
@@ -260,14 +259,15 @@ function compute(){
    const opts=[null];
    if(S.opt)subj.forEach(s=>{if(mins[s.id]>0&&!((s.k==="PUG"||s.k==="GEOWR")&&mins[s.id]<=1)&&s.k!=="D"&&s.k!=="M"&&!A.has(s.id)&&s.id!==onlyF&&s.id!==onlyN)opts.push(s)});
    for(const o of opts){
-    const m={...mins};if(o)m[o.id]--;
-    subj.forEach(s=>{m[s.id]=Math.min(m[s.id],s.items.length)});
-    const r=greedy(subj,m,maxs,groups,36);
+    const pm={...mins};if(o)pm[o.id]--;
+    subj.forEach(s=>{pm[s.id]=Math.min(pm[s.id],s.bel)});
+    const m={};subj.forEach(s=>{m[s.id]=Math.max(0,pm[s.id]-miss(s))});
+    const r=greedy(subj,m,maxs,groups,need,full);
     if(r.err){if(!best||best.err)best=r;continue}
-    r.mins=m;r.opt=o;
-    if(!best||best.err||r.sum>best.sum||(r.sum===best.sum&&(r.uk<best.uk||(r.uk===best.uk&&!r.opt&&best.opt))))best=r}
+    r.pm=pm;r.opt=o;
+    if(!best||best.err||r.avg>best.avg+1e-9||(Math.abs(r.avg-best.avg)<1e-9&&(r.uk<best.uk||(r.uk===best.uk&&!r.opt&&best.opt))))best=r}
   }}
- return{subj,abi,best,gavg}}
+ return{subj,abi,best,T,E,full}}
 
 const tb=document.getElementById("tb"),$=id=>document.getElementById(id);
 function cell(id,attrs,v){return`<span class="c" id="c${id}"><input id="${id}" ${attrs} inputmode="numeric" maxlength="2" autocomplete="off" value="${show(v)}"></span>`}
@@ -279,60 +279,72 @@ function render(){
   s.g.map((v,i)=>`<td>${cell(`g${s.id}_${i}`,`data-f="g" data-i="${i}" aria-label="${esc(s.n)} ${SEM[i]}"`,v)}</td>`).join("")+
   `<td><input type="radio" name="lf" data-f="lf"${s.lf?" checked":""} aria-label="Leistungsfach"></td><td><input type="checkbox" data-f="abi"${isA?" checked":""}${auto?" disabled":""} aria-label="Abiturfach"></td>`+
   `<td class="ex" id="x${s.id}"><input id="e${s.id}" data-f="ex" inputmode="numeric" maxlength="2" autocomplete="off" value="${show(s.ex)}"${isA?"":" disabled"} aria-label="Prüfungspunkte"></td><td class="cnt" id="q${s.id}"></td><td><button class="del" data-f="del" type="button" aria-label="Fach entfernen">×</button></td></tr>`}).join("")+
- `<tr class="sem"><td><div class="fach"><b>W-Seminar</b><span>Seminararbeit 0–30, zählt doppelt</span></div></td><td>${cell("s_h1",'data-s="h1" aria-label="W-Seminar 12/1"',S.sem.h1)}</td><td>${cell("s_h2",'data-s="h2" aria-label="W-Seminar 12/2"',S.sem.h2)}</td><td colspan="2">${cell("s_a",'data-s="a" aria-label="Seminararbeit" style="width:96px"',S.sem.a)}</td><td colspan="3" class="hint">immer eingebracht</td><td class="cnt">4/4</td><td></td></tr>`;
+ `<tr class="sem"><td><div class="fach"><b>W-Seminar</b><span>Seminararbeit 0–30, zählt doppelt</span></div></td><td>${cell("s_h1",'data-s="h1" aria-label="W-Seminar 12/1"',S.sem.h1)}</td><td>${cell("s_h2",'data-s="h2" aria-label="W-Seminar 12/2"',S.sem.h2)}</td><td colspan="2">${cell("s_a",'data-s="a" aria-label="Seminararbeit" style="width:96px"',S.sem.a)}</td><td colspan="3" class="hint">immer eingebracht</td><td class="cnt" id="qsem"></td><td></td></tr>`;
  $("opt").checked=!!S.opt;
  update()}
 
 function update(){
  const R=compute(),b=R.best,ok=b&&!b.err;
  R.subj.forEach(s=>{
-  s.g.forEach((v,i)=>{const c=$(`cg${s.id}_${i}`),inp=c.firstChild,it=s.items.find(x=>x.sem===i);
-   c.className="c"+(v==="nb"?" nb":"")+(v==="bad"?" bad":"")+(ok&&it&&b.struck.has(it)?" cut":"");
-   inp.placeholder=it&&it.pred?String(it.val):""});
-  const e=$("e"+s.id);e.placeholder=R.abi.includes(s.id)&&s.ex===null?String(Math.round(s.avg)):"";
+  s.g.forEach((v,i)=>{const c=$(`cg${s.id}_${i}`),it=s.items.find(x=>x.sem===i);
+   c.className="c"+(v==="nb"?" nb":"")+(v==="bad"?" bad":"")+(ok&&it&&b.struck.has(it)?" cut":"")});
   $("x"+s.id).className="ex"+(s.ex==="bad"?" bad":"");
-  $("q"+s.id).textContent=ok?`${b.cnt[s.id]}/${s.items.length}`:""});
- const g=Math.round(R.gavg),sv=k=>typeof S.sem[k]==="number"?S.sem[k]:null;
- const h1=sv("h1")??g,h2=sv("h2")??g,a=sv("a")??Math.round(R.gavg*2);
- $("s_h1").placeholder=sv("h1")===null?h1:"";$("s_h2").placeholder=sv("h2")===null?h2:"";$("s_a").placeholder=sv("a")===null?a:"";
+  $("q"+s.id).textContent=ok&&s.items.length?`${b.cnt[s.id]}/${s.items.length}`:""});
  ["h1","h2","a"].forEach(k=>$("cs_"+k).className="c"+(S.sem[k]==="bad"?" bad":""));
- const preds=R.subj.reduce((x,s)=>x+s.items.filter(i=>i.pred).length,0)+(sv("h1")===null)+(sv("h2")===null)+(sv("a")===null);
+ // W-Seminar: 12/1 and 12/2 one slot each, the Seminararbeit two slots
+ const sem=[["h1",1],["h2",1],["a",2]].filter(([k])=>num(S.sem[k]));
+ const semSlots=sem.reduce((x,[,w])=>x+w,0),semSum=sem.reduce((x,[k])=>x+S.sem[k],0);
+ $("qsem").textContent=semSlots?`${semSlots}/4`:"";
  const abiSubj=R.abi.map(id=>R.subj.find(s=>s.id===id));
- const exams=abiSubj.map(s=>({s,v:typeof s.ex==="number"?s.ex:Math.round(s.avg)}));
- const B2=exams.reduce((x,e)=>x+4*e.v,0);
- const checks=[];let B1=null;
- if(!ok){$("rules").innerHTML=`<p class="err">${esc(b?b.err:"Noch keine Fächer eingetragen.")}</p>`}
+ const exIn=abiSubj.filter(s=>num(s.ex)),exDone=abiSubj.length===5&&exIn.length===5;
+ const checks=[];
+ let slots=0,pts=0,Ø=null,B1=null,B2=null,P=null,complete=false;
+ if(!ok){$("rules").innerHTML=`<p class="err">${esc(b.err)}</p>`}
  else{
-  B1=b.sum+h1+h2+a;
-  const uk=b.uk+(h1<5)+(h2<5)+(a<9?2:0);
-  const zero=b.keptItems.some(i=>i.val===0)||h1===0||h2===0;
-  const lf=R.subj.find(s=>s.lf);
-  const dml=R.subj.filter(s=>s.k==="D"||s.k==="M"||s.lf).flatMap(s=>s.items).reduce((x,i)=>x+i.val,0);
-  checks.push(["Block I mindestens 200",B1>=200,B1+" / 600"]);
-  checks.push(["Höchstens 8 Halbjahre unter 5 Punkten",uk<=8,uk+" / 8"]);
-  checks.push(["Kein eingebrachtes Halbjahr mit 0 Punkten",!zero,zero?"0 dabei":"erfüllt"]);
-  checks.push(["Seminararbeit nicht 0 Punkte",a>0,a+" / 30"]);
-  checks.push(["Deutsch, Mathe, LF zusammen mind. 48",dml>=48&&!!lf,lf?dml+" P.":"kein LF"]);
-  const pflicht=R.subj.reduce((x,s)=>x+b.mins[s.id],0);
+  slots=b.keptItems.length+semSlots;pts=b.sum+semSum;Ø=slots?pts/slots:null;
+  const b1Done=R.full&&semSlots===4;
+  complete=b1Done&&exDone;
+  if(Ø!==null){
+   B1=b1Done?pts:Math.round(Ø*40);
+   B2=exDone?exIn.reduce((x,s)=>x+4*s.ex,0):exIn.length?Math.round(avg(exIn.map(s=>s.ex))*20):Math.round(Ø*20);
+   P=B1+B2}
+  const uk=b.uk+(num(S.sem.h1)&&S.sem.h1<5)+(num(S.sem.h2)&&S.sem.h2<5)+(num(S.sem.a)&&S.sem.a<9?2:0);
+  const zero=b.keptItems.some(i=>i.val===0)||S.sem.h1===0||S.sem.h2===0;
+  const lf=R.subj.find(s=>s.lf),dmlS=R.subj.filter(s=>s.k==="D"||s.k==="M"||s.lf);
+  const dml=dmlS.flatMap(s=>s.items).reduce((x,i)=>x+i.val,0),dmlDone=dmlS.every(s=>s.items.length===s.bel);
+  checks.push(["Block I mindestens 200",Ø===null?"open":b1Done?(B1>=200?"ok":"no"):(Ø>=5?"ok":"no"),Ø===null?"offen":b1Done?B1+" / 600":"Ø "+f1(Ø)+" (ab 5,0)"]);
+  checks.push(["Höchstens 8 Halbjahre unter 5 Punkten",uk<=8?"ok":"no",uk+" / 8"+(b1Done?"":" bisher")]);
+  checks.push(["Kein eingebrachtes Halbjahr mit 0 Punkten",zero?"no":"ok",zero?"0 dabei":"erfüllt"]);
+  checks.push(["Seminararbeit nicht 0 Punkte",num(S.sem.a)?(S.sem.a>0?"ok":"no"):"open",num(S.sem.a)?S.sem.a+" / 30":"offen"]);
+  checks.push(["Deutsch, Mathe, LF zusammen mind. 48",!lf?"no":dml>=48?"ok":dmlDone?"no":"open",lf?dml+" P."+(dmlDone?"":" bisher"):"kein LF"]);
+  const pflicht=R.subj.reduce((x,s)=>x+b.pm[s.id],0);
   const cuts=[...b.struck].sort((x,y)=>x.val-y.val).map(i=>`<li>${esc(R.subj.find(x=>x.id===i.sid).n)} ${SEM[i.sem]} <s>${i.val}</s></li>`).join("");
-  $("rules").innerHTML=`<p class="big">${pflicht} Pflicht-Halbjahre, ${36-pflicht} frei gewählt, dazu 4 aus dem W-Seminar.</p>
-  <p class="muted">Pflicht je Fach: ${R.subj.filter(s=>b.mins[s.id]>0).map(s=>`${esc(s.n)} ${b.mins[s.id]}`).join(" · ")}${b.opt?`. Optionsregel bei ${esc(b.opt.n)}.`:"."}</p>
-  <p class="lbl" style="margin-bottom:8px">${b.struck.size} gestrichen</p><ol>${cuts||"<li>nichts</li>"}</ol>`}
- checks.push(["Fünf Abiturfächer (D, M, LF + 2)",abiSubj.length===5,abiSubj.length+" / 5"]);
- checks.push(["Block II mindestens 100",B2>=100,B2+" / 300"]);
- checks.push(["Keine Prüfung mit 0 Punkten",exams.every(e=>e.v>0),exams.some(e=>e.v===0)?"0 dabei":"erfüllt"]);
- const five=exams.filter(e=>e.v>=5);
- checks.push(["3 Prüfungen ab 5 P., davon eine D, M oder LF",five.length>=3&&five.some(e=>e.s.k==="D"||e.s.k==="M"||e.s.lf),five.length+" ab 5"]);
- $("checks").innerHTML=checks.map(([t,c,v])=>`<li class="${c?"":"no"}"><span>${t}</span><b>${esc(v)}</b></li>`).join("");
- const passed=checks.every(c=>c[1]),P=B1===null?null:B1+B2;
- const avgHJ=ok?(b.sum/36).toFixed(1).replace(".",","):"–";
- $("figs").innerHTML=`<div><span class="lbl">Block I</span><b>${B1??"–"} <small>/ 600</small></b></div><div><span class="lbl">Block II</span><b>${B2} <small>/ 300</small></b></div><div><span class="lbl">Gesamt</span><b>${P??"–"} <small>/ 900</small></b></div><div><span class="lbl">Ø eingebracht</span><b>${avgHJ} <small>P.</small></b></div>`;
+  $("rules").innerHTML=`<p class="big">${R.full?`${pflicht} Pflicht-Halbjahre, ${36-pflicht} frei gewählt, dazu 4 aus dem W-Seminar.`:`${R.E} von ${R.T} Halbjahren eingetragen. Bisher ${b.struck.size} gestrichen, am Ende sind es ${R.T-36}.`}</p>
+  <p class="muted">${R.full?"":"Gestrichen wird anteilig zum Stand, damit dein Schnitt fair bleibt. "}Pflicht je Fach: ${R.subj.filter(s=>b.pm[s.id]>0).map(s=>`${esc(s.n)} ${b.pm[s.id]}`).join(" · ")}${b.opt?`. Optionsregel bei ${esc(b.opt.n)}.`:"."}</p>
+  <p class="lbl" style="margin-bottom:8px">${b.struck.size} gestrichen</p><ol>${cuts||"<li>noch nichts</li>"}</ol>`}
+ checks.push(["Fünf Abiturfächer (D, M, LF + 2)",abiSubj.length===5?"ok":abiSubj.length>5?"no":"open",abiSubj.length===5?"5 / 5":abiSubj.length>5?abiSubj.length+" / 5":`noch ${5-abiSubj.length} wählen`]);
+ if(exDone){
+  const B2r=exIn.reduce((x,s)=>x+4*s.ex,0),five=exIn.filter(s=>s.ex>=5);
+  checks.push(["Block II mindestens 100",B2r>=100?"ok":"no",B2r+" / 300"]);
+  checks.push(["Keine Prüfung mit 0 Punkten",exIn.some(s=>s.ex===0)?"no":"ok",exIn.some(s=>s.ex===0)?"0 dabei":"erfüllt"]);
+  checks.push(["3 Prüfungen ab 5 P., davon eine D, M oder LF",five.length>=3&&five.some(s=>s.k==="D"||s.k==="M"||s.lf)?"ok":"no",five.length+" ab 5"]);
+ }else checks.push(["Abiturprüfungen (Block II mind. 100)","open",exIn.length?exIn.length+" von 5 eingetragen":"noch offen"]);
+ $("checks").innerHTML=checks.map(([t,st,v])=>`<li class="${st==="ok"?"":st}"><span>${t}</span><b>${esc(v)}</b></li>`).join("");
+ const fail=checks.some(c=>c[1]==="no");
+ const ap=complete?"":"≈ ";
+ $("figs").innerHTML=`<div><span class="lbl">Block I</span><b>${B1===null?"–":ap+B1} <small>/ 600</small></b></div><div><span class="lbl">Block II</span><b>${B2===null?"–":(exDone?"":"≈ ")+B2} <small>/ 300</small></b></div><div><span class="lbl">Gesamt</span><b>${P===null?"–":ap+P} <small>/ 900</small></b></div><div><span class="lbl">Ø bisher</span><b>${Ø===null?"–":f1(Ø)} <small>P.</small></b></div>`;
  const noteEl=$("note"),lbl=$("noteLbl"),nx=$("next");
- noteEl.classList.remove("fail");
- if(P===null){noteEl.textContent="–";lbl.textContent="Abiturnote";nx.textContent=""}
- else if(P<300||!passed){noteEl.textContent=P<300?"6,0":fmt(tenth(P));noteEl.classList.add("fail");lbl.textContent=passed?"Nicht bestanden":"Zulassung nicht erfüllt";nx.innerHTML=passed?`Es fehlen <b>${300-P} Punkte</b> bis 4,0.`:"Mindestens eine Bedingung ist nicht erfüllt, siehe Zulassung."}
- else{const t=tenth(P);noteEl.textContent=fmt(t);lbl.textContent=preds?`Abiturnote · Prognose (${preds} geschätzt)`:"Abiturnote";
-  nx.innerHTML=t>10?`Noch <b>${minFor(t-1)-P} Punkte</b> bis ${fmt(t-1)} · ${P-minFor(t)} Punkte Puffer zur ${fmt(t+1)}`:"Bestnote erreicht."}
+ noteEl.classList.toggle("fail",P!==null&&(fail||P<300));
+ if(P===null){noteEl.textContent="–";lbl.textContent="Abiturnote";nx.textContent=ok?"Trag deine ersten Noten ein, dann erscheint dein Schnitt.":""}
+ else{
+  const t=tenth(P);noteEl.textContent=P<300?"6,0":fmt(t);
+  lbl.textContent=complete?(fail?"Zulassung nicht erfüllt":"Abiturnote"):"Aktueller Stand";
+  const basis=complete?"":`Aus ${slots} eingebrachten Halbjahren${exIn.length?` und ${exIn.length} Prüfung${exIn.length>1?"en":""}`:", Prüfungen mit deinem Schnitt angesetzt"}. `;
+  if(fail)nx.innerHTML=basis+"Mindestens eine Bedingung ist nicht erfüllt, siehe Zulassung.";
+  else if(P<300)nx.innerHTML=basis+`Bis 4,0 fehlen <b>${300-P} Punkte</b>.`;
+  else if(t<=10)nx.innerHTML=basis+"Bestnote.";
+  else if(complete)nx.innerHTML=`Noch <b>${minFor(t-1)-P} Punkte</b> bis ${fmt(t-1)} · ${P-minFor(t)} Punkte Puffer zur ${fmt(t+1)}`;
+  else nx.innerHTML=basis+`Für ${fmt(t-1)} brauchst du im Schnitt <b>${f1(minFor(t-1)/60)} Punkte</b>.`}
  const x=P===null?0:Math.min(100,Math.max(0,(P-300)/6));
  $("scale").innerHTML=`<div class="track"></div><div class="fill" style="width:${x}%"></div>`+[40,35,30,25,20,15,10].map(t=>`<span class="tick" style="left:${(Math.max(300,minFor(t))-300)/6}%">${fmt(t)}</span>`).join("")+(P===null?"":`<div class="dot" style="left:${x}%"></div>`);
  save()}

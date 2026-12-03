@@ -258,7 +258,7 @@ function compute(){
    abi.forEach(id=>{mins[id]=4;maxs[id]=99});
    const onlyF=FS.length===1?FS[0].id:null,onlyN=NW.length===1?NW[0].id:null;
    const opts=[null];
-   if(S.opt)subj.forEach(s=>{if(mins[s.id]>0&&s.k!=="D"&&s.k!=="M"&&!A.has(s.id)&&s.id!==onlyF&&s.id!==onlyN)opts.push(s)});
+   if(S.opt)subj.forEach(s=>{if(mins[s.id]>0&&!((s.k==="PUG"||s.k==="GEOWR")&&mins[s.id]<=1)&&s.k!=="D"&&s.k!=="M"&&!A.has(s.id)&&s.id!==onlyF&&s.id!==onlyN)opts.push(s)});
    for(const o of opts){
     const m={...mins};if(o)m[o.id]--;
     subj.forEach(s=>{m[s.id]=Math.min(m[s.id],s.items.length)});
